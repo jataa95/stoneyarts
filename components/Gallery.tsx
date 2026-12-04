@@ -1,127 +1,105 @@
 "use client";
 
 import Image from "next/image";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { categories, full, thumb, works, type Category, type Work } from "@/lib/works";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { categories, categoryLabel, full, isTall, isWide, thumb, works, type Category } from "@/lib/works";
 
 export default function Gallery() {
   const [filter, setFilter] = useState<Category | "all">("all");
-  const [active, setActive] = useState<{ work: Work; index: number } | null>(null);
+  const [open, setOpen] = useState<number | null>(null); // index into `shown`
+  const boxRef = useRef<HTMLDivElement>(null);
 
-  const shown = useMemo(
-    () => (filter === "all" ? works : works.filter((w) => w.category === filter)),
-    [filter],
-  );
+  const shown = useMemo(() => (filter === "all" ? works : works.filter((w) => w.category === filter)), [filter]);
+  const count = (id: Category | "all") => (id === "all" ? works.length : works.filter((w) => w.category === id).length);
 
-  const close = useCallback(() => setActive(null), []);
-  const step = useCallback((d: number) => {
-    setActive((a) => {
-      if (!a) return a;
-      const n = a.work.images.length;
-      return { ...a, index: (a.index + d + n) % n };
-    });
-  }, []);
+  const close = useCallback(() => setOpen(null), []);
+  const step = useCallback((d: number) => setOpen((i) => (i === null ? i : (i + d + shown.length) % shown.length)), [shown.length]);
 
   useEffect(() => {
-    if (!active) return;
+    if (open === null) return;
+    document.documentElement.classList.add("locked");
+    boxRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") close();
       if (e.key === "ArrowRight") step(1);
       if (e.key === "ArrowLeft") step(-1);
     };
-    document.body.style.overflow = "hidden";
     window.addEventListener("keydown", onKey);
     return () => {
-      document.body.style.overflow = "";
+      document.documentElement.classList.remove("locked");
       window.removeEventListener("keydown", onKey);
     };
-  }, [active, close, step]);
+  }, [open, close, step]);
+
+  const w = open === null ? null : shown[open];
+  const cover = w?.images[0];
 
   return (
     <>
-      <div className="filters" role="tablist" aria-label="Filter work">
+      <div className="filters" role="toolbar" aria-label="Filter works">
         {categories.map((c) => (
-          <button
-            key={c.id}
-            role="tab"
-            aria-selected={filter === c.id}
-            className={`chip ${filter === c.id ? "chip-on" : ""}`}
-            onClick={() => setFilter(c.id)}
-          >
-            {c.label}
+          <button key={c.id} className={`chip${filter === c.id ? " is-active" : ""}`} aria-pressed={filter === c.id} onClick={() => setFilter(c.id)}>
+            {c.label} <sup>{count(c.id)}</sup>
           </button>
         ))}
       </div>
 
-      <ul className="grid">
-        {shown.map((w) => {
-          const cover = w.images[0];
+      <ul className="grid" key={filter}>
+        {shown.map((work, n) => {
+          const img = work.images[0];
           return (
-            <li key={w.slug} className="card">
-              <button className="card-btn" onClick={() => setActive({ work: w, index: 0 })}>
-                <div className="card-img">
-                  <Image
-                    src={thumb(cover.file)}
-                    alt={cover.alt}
-                    width={cover.w}
-                    height={cover.h}
-                    sizes="(max-width: 640px) 100vw, (max-width: 1100px) 50vw, 33vw"
-                    loading="lazy"
-                  />
-                  {w.images.length > 1 && <span className="card-count">{w.images.length} views</span>}
-                </div>
-                <div className="card-meta">
-                  <h3>{w.title}</h3>
-                  <p>{w.medium}</p>
-                </div>
+            <li
+              key={work.slug}
+              className={`card${isWide(img) ? " card--wide" : isTall(img) ? " card--tall" : ""}`}
+              style={{ "--accent": work.accent, "--on": work.on, "--n": n } as React.CSSProperties}
+            >
+              <button className="card__frame" aria-label={`Open ${work.title} larger`} onClick={() => setOpen(n)}>
+                <Image src={thumb(img.file)} alt={img.alt} width={img.w} height={img.h} loading="lazy" sizes="(max-width: 700px) 90vw, 33vw" />
+                <span className="card__zoom" aria-hidden="true">View</span>
               </button>
+              <div className="card__meta">
+                <a className="card__title" href={`/works/${work.slug}`}>{work.title}</a>
+                <span>{work.medium}</span>
+              </div>
             </li>
           );
         })}
       </ul>
 
-      {active && (
-        <div className="lightbox" role="dialog" aria-modal="true" aria-label={active.work.title} onClick={close}>
-          <button className="lb-close" aria-label="Close" onClick={close}>✕</button>
-          <div className="lb-body" onClick={(e) => e.stopPropagation()}>
-            <div className="lb-stage">
-              {active.work.images.length > 1 && (
-                <button className="lb-arrow lb-prev" aria-label="Previous image" onClick={() => step(-1)}>‹</button>
-              )}
-              <Image
-                key={active.work.images[active.index].file}
-                src={full(active.work.images[active.index].file)}
-                alt={active.work.images[active.index].alt}
-                width={active.work.images[active.index].w}
-                height={active.work.images[active.index].h}
-                sizes="90vw"
-                className="lb-img"
-              />
-              {active.work.images.length > 1 && (
-                <button className="lb-arrow lb-next" aria-label="Next image" onClick={() => step(1)}>›</button>
-              )}
+      {w && cover && (
+        <div
+          ref={boxRef}
+          className="lightbox"
+          role="dialog"
+          aria-modal="true"
+          aria-label={w.title}
+          tabIndex={-1}
+          style={{ "--accent": w.accent } as React.CSSProperties}
+          onClick={(e) => e.target === e.currentTarget && close()}
+        >
+          <button className="lightbox__close" onClick={close}>Close ✕</button>
+          <button className="lightbox__nav lightbox__nav--prev" aria-label="Previous work" onClick={() => step(-1)}>←</button>
+          <button className="lightbox__nav lightbox__nav--next" aria-label="Next work" onClick={() => step(1)}>→</button>
+          <figure className="lightbox__fig">
+            <div className="lightbox__img" key={w.slug}>
+              <Image src={full(cover.file)} alt={cover.alt} width={cover.w} height={cover.h} sizes="60vw" />
             </div>
-            <aside className="lb-info">
-              <p className="eyebrow">{active.work.medium}</p>
-              <h3>{active.work.title}</h3>
-              <p>{active.work.blurb}</p>
-              {active.work.images.length > 1 && (
-                <div className="lb-thumbs">
-                  {active.work.images.map((img, i) => (
-                    <button
-                      key={img.file}
-                      className={i === active.index ? "on" : ""}
-                      onClick={() => setActive({ work: active.work, index: i })}
-                      aria-label={`View image ${i + 1}`}
-                    >
-                      <Image src={thumb(img.file)} alt="" width={img.w} height={img.h} sizes="80px" />
-                    </button>
-                  ))}
-                </div>
-              )}
-              <a className="btn btn-solid" href="#contact" onClick={close}>Enquire about this piece</a>
-            </aside>
-          </div>
+            <figcaption className="lightbox__cap">
+              <span className="lightbox__count">
+                {String(open! + 1).padStart(2, "0")} / {String(shown.length).padStart(2, "0")}
+              </span>
+              <h3>{w.title}</h3>
+              <p>
+                {categoryLabel[w.category]} · {w.medium}
+                {w.images.length > 1 ? ` · ${w.images.length} views` : ""}
+              </p>
+              <p className="lightbox__story">{w.blurb}</p>
+              <div className="lightbox__actions">
+                <a className="btn btn--ink btn--sm" href={`/?work=${w.slug}#enquire`} onClick={close}>Enquire</a>
+                <a className="btn btn--ghost btn--sm" href={`/works/${w.slug}`}>Full story</a>
+              </div>
+            </figcaption>
+          </figure>
         </div>
       )}
     </>
